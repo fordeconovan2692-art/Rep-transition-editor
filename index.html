@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Video Transition Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eceef1;--panel:#fff;--panel2:#f4f5f7;--ink:#17181c;--muted:#5d626c;
+  --line:#d9dce1;--accent:#f06400;--accent-soft:#ffe9da;--stage:#0b0c0e;
+  --chip:#eceef1;--shadow:0 8px 24px rgba(20,22,28,.10);--danger:#d92d20;
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#0e0f12;--panel:#17181d;--panel2:#1f2027;--ink:#f2f3f5;--muted:#a3a8b3;
+  --line:#2b2d36;--accent:#ff7a1a;--accent-soft:#3a2413;--stage:#050506;
+  --chip:#23242c;--shadow:0 8px 24px rgba(0,0,0,.45);
+}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:1060px;margin:0 auto;padding:12px 12px 36px;display:grid;gap:12px}
+@media(min-width:920px){.wrap{grid-template-columns:minmax(300px,400px) 1fr;align-items:start;padding:16px}
+  .stagecol{position:sticky;top:16px}}
+.stack{display:grid;gap:12px;min-width:0}
+
+/* preview */
+.stagecard{background:var(--stage);border-radius:18px;padding:12px;box-shadow:var(--shadow)}
+.stagebox{display:flex;justify-content:center}
+canvas#stage{background:#000;border-radius:10px;max-width:100%;height:auto;
+  max-height:44vh;width:auto;aspect-ratio:9/16}
+@media(min-width:920px){canvas#stage{max-height:66vh}}
+.transport{display:flex;align-items:center;gap:10px;margin-top:10px;color:#f2f3f5}
+.playbtn{width:48px;height:48px;flex:none;border:0;border-radius:50%;background:var(--accent);
+  color:#fff;display:grid;place-items:center}
+.playbtn svg{width:20px;height:20px;fill:currentColor}
+.seekwrap{flex:1;min-width:0}
+.seek{width:100%;accent-color:var(--accent);height:34px;margin:0}
+.times{display:flex;justify-content:space-between;font-size:.76rem;color:#b9bec9;font-variant-numeric:tabular-nums}
+.nowlabel{margin-top:4px;text-align:center;color:#d7dae0;font-size:.83rem;font-weight:600;
+  min-height:1.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nowlabel b{color:#ffb37a}
+
+/* panel */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;
+  padding:14px;box-shadow:var(--shadow)}
+.panel h2{margin:0 0 10px;font-size:1rem}
+.panel h2 span{color:var(--accent)}
+.note{color:var(--muted);font-size:.84rem;line-height:1.5;margin:8px 0 0}
+.note b{color:var(--ink)}
+
+/* kotak pilih video: input fail NATIVE yang nampak terus, user tap terus
+   kat kotak ni. Tiada input tersembunyi, tiada klik melalui JS — dua-dua
+   tu yang selalu disekat webview Android / iframe sandbox. */
+.picklabel{display:block;font-weight:800;font-size:1rem;margin-bottom:4px}
+.picksub{display:block;color:var(--muted);font-weight:600;font-size:.84rem;margin-bottom:10px}
+input[type=file].pickfile{display:block;width:100%;font-size:1rem;font-weight:700;
+  padding:16px 12px;min-height:68px;border:2px dashed var(--accent);border-radius:14px;
+  background:var(--panel2);color:var(--ink)}
+input[type=file].pickfile::file-selector-button{background:var(--accent);color:#fff;border:0;
+  border-radius:10px;padding:12px 16px;margin-right:12px;font-weight:800;font-size:.95rem}
+/* video clip kena duduk dalam DOM & dalam viewport supaya Android load
+   metadata + decode dia; jangan z-index negatif (dianggap tak nampak,
+   browser berhenti load) */
+#vidbin{position:fixed;right:0;bottom:0;width:2px;height:2px;overflow:hidden;
+  opacity:.01;pointer-events:none}
+#vidbin video{width:2px;height:2px;display:block}
+
+.meta{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
+.meta .count{font-weight:800;font-size:.9rem}
+.meta .count span{color:var(--muted);font-weight:600}
+.smallbtn{border:1px solid var(--line);background:var(--panel2);border-radius:10px;
+  padding:8px 12px;font-weight:700;font-size:.82rem;min-height:40px}
+.smallbtn.danger{color:var(--danger)}
+
+/* senarai clip */
+.timeline{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.clipcard{width:76px;flex:none;text-align:left;border:2px solid var(--line);
+  background:var(--panel2);border-radius:12px;padding:5px;position:relative}
+.clipcard.on{border-color:var(--accent)}
+.clipcard .thumb{display:block;border-radius:8px;aspect-ratio:9/11;
+  background:#26282f center/cover no-repeat;color:#fff;font-weight:800}
+.clipcard .thumb span{display:grid;place-items:center;height:100%}
+.clipcard .nm{display:block;font-size:.66rem;font-weight:700;margin-top:5px;line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clipcard .dur{display:block;font-size:.66rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.clipcard .no{position:absolute;top:9px;left:9px;background:rgba(0,0,0,.68);color:#fff;
+  font-size:.66rem;font-weight:800;border-radius:999px;padding:2px 7px;z-index:2}
+.transpill{flex:none;border:1.5px dashed var(--accent);color:var(--accent);
+  background:var(--accent-soft);border-radius:999px;padding:8px 10px;
+  font-weight:800;font-size:.72rem;min-height:40px;line-height:1.2;text-align:center}
+.transpill small{display:block;font-weight:700;opacity:.85;font-size:.64rem}
+
+/* edit clip */
+.trimrow{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;gap:8px}
+.trimrow label{font-weight:700;font-size:.88rem}
+.trimrow output{font-variant-numeric:tabular-nums;font-weight:700;font-size:.86rem;text-align:right}
+.trimrow input[type=range]{width:100%;accent-color:var(--accent);height:38px;margin:0}
+.btnrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.btnrow .btn{flex:1;min-width:62px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:1px solid var(--line);background:var(--panel2);border-radius:12px;
+  padding:10px 8px;font-weight:700;font-size:.83rem;min-height:44px;text-align:center}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.big{width:100%;font-size:1rem;padding:15px}
+.btn.danger{color:var(--danger)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* chip */
+.chips{display:flex;gap:7px;flex-wrap:wrap}
+.chip{border:1.5px solid var(--line);background:var(--chip);border-radius:999px;
+  padding:8px 14px;font-weight:700;font-size:.86rem;min-height:40px}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.fieldlabel{font-weight:800;font-size:.85rem;margin:14px 0 8px}
+.fieldlabel:first-of-type{margin-top:0}
+
+/* tetingkap transition (bottom sheet) */
+.sheetwrap{position:fixed;inset:0;z-index:60;display:none}
+.sheetwrap.open{display:block}
+.sheetbg{position:absolute;inset:0;background:rgba(5,6,8,.55)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--panel);
+  border-radius:20px 20px 0 0;padding:16px 16px calc(16px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  max-height:86vh;overflow-y:auto;box-shadow:var(--shadow)}
+@media(min-width:700px){.sheet{left:50%;right:auto;transform:translateX(-50%);
+  width:min(560px,94vw);border-radius:20px;bottom:24px}}
+.sheet h2{margin:0 0 4px;font-size:1.05rem}
+.sheet .sub{margin:0 0 12px;color:var(--muted);font-size:.86rem}
+.tlist{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+@media(max-width:380px){.tlist{grid-template-columns:1fr}}
+.tbtn{text-align:left;border:1.5px solid var(--line);background:var(--panel2);
+  border-radius:12px;padding:13px 14px;font-weight:700;font-size:.92rem;min-height:48px}
+.tbtn.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+
+/* export */
+.progress{height:12px;border-radius:999px;background:var(--chip);overflow:hidden;margin:12px 0 4px;display:none}
+.progress i{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .2s}
+.result{display:none;margin-top:14px}
+.result video{width:100%;max-height:400px;border-radius:12px;background:#000}
+.toast{position:fixed;left:50%;bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  transform:translateX(-50%) translateY(20px);background:#17181c;color:#fff;border:1px solid #33363f;
+  padding:12px 18px;border-radius:999px;font-weight:700;font-size:.9rem;opacity:0;pointer-events:none;
+  transition:.25s;z-index:70;max-width:92vw;text-align:center;box-shadow:var(--shadow)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- PREVIEW -->
+  <div class="stagecol">
+    <div class="stagecard">
+      <div class="stagebox"><canvas id="stage" width="720" height="1280"></canvas></div>
+      <div class="transport">
+        <button class="playbtn" id="playBtn" aria-label="Play / pause">
+          <svg id="playIcon" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg>
+        </button>
+        <div class="seekwrap">
+          <input class="seek" id="seek" type="range" min="0" max="1000" value="0" aria-label="Kedudukan video">
+          <div class="times"><span id="tCur">0.0s</span><span id="tTot">0.0s</span></div>
+        </div>
+      </div>
+      <div class="nowlabel" id="nowLabel">Masuk video dulu</div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <!-- VIDEO -->
+    <section class="panel">
+      <h2>Video kau</h2>
+
+      <!-- Kotak pilih fail native, nampak terus. Tap kotak ni untuk masuk
+           video. accept video/* sahaja: campur extension (.mp4,.mov) buat
+           picker Android tunjuk galeri kosong / fail kelabu. -->
+      <label class="picklabel" for="fileInput">＋ Tap kotak ni masuk video</label>
+      <span class="picksub" id="addHint">Boleh pilih banyak sekaligus — sampai 30 video terus</span>
+      <input class="pickfile" type="file" id="fileInput" accept="video/*" multiple
+             aria-label="Pilih video dari phone">
+      <p class="note">Kalau tap kotak ni pun galeri tak buka dalam app ni, buka page ni
+        dalam <b>Chrome</b> kat phone kau — upload jalan kat situ.</p>
+
+      <div class="meta" id="metaRow" style="display:none">
+        <div class="count" id="countLabel"></div>
+        <button class="smallbtn danger" id="clearBtn">Buang semua</button>
+      </div>
+
+      <div class="timeline" id="timeline"></div>
+      <p class="note" id="hintNote" style="display:none">
+        Tap <b>clip</b> untuk potong. Tap <b>butang oren</b> antara clip untuk pilih transition.
+      </p>
+    </section>
+
+    <!-- EDIT CLIP -->
+    <section class="panel" id="clipPanel" style="display:none">
+      <h2>Potong clip <span id="clipTitle"></span></h2>
+      <div class="trimrow">
+        <label for="trimStart">Mula</label>
+        <input type="range" id="trimStart" min="0" max="10" step="0.05" value="0">
+        <output id="trimStartOut">0.0s</output>
+      </div>
+      <div class="trimrow">
+        <label for="trimEnd">Akhir</label>
+        <input type="range" id="trimEnd" min="0" max="10" step="0.05" value="10">
+        <output id="trimEndOut">0.0s</output>
+      </div>
+      <p class="note" id="clipDurNote"></p>
+      <div class="btnrow">
+        <button class="btn" id="splitBtn">✂ Potong dua</button>
+        <button class="btn" id="dupBtn">Duplicate</button>
+        <button class="btn" id="leftBtn">← Alih</button>
+        <button class="btn" id="rightBtn">Alih →</button>
+        <button class="btn danger" id="delBtn">Buang</button>
+      </div>
+    </section>
+
+    <!-- EXPORT -->
+    <section class="panel" id="exportPanel" style="display:none">
+      <h2>Export video siap</h2>
+      <div class="fieldlabel">Saiz video</div>
+      <div class="chips" id="ratioChips"></div>
+      <div style="height:14px"></div>
+      <button class="btn primary big" id="exportBtn">⬇ Export &amp; download</button>
+      <div class="progress" id="expProgress"><i></i></div>
+      <p class="note" id="expNote">Export jalan dalam phone kau. Masa dia sama lama dengan video — jangan tutup page masa tengah export.</p>
+      <div class="result" id="result">
+        <video id="resultVideo" controls playsinline></video>
+        <div style="height:10px"></div>
+        <a class="btn primary big" id="downloadBtn" download="video-transition.mp4" style="text-decoration:none">
+          <span id="downloadLabel">Download</span>
+        </a>
+        <p class="note">Ingat masa post: <b>AI label ON</b>.</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- TETINGKAP TRANSITION -->
+<div class="sheetwrap" id="sheetWrap" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheetbg" id="sheetBg"></div>
+  <div class="sheet">
+    <h2 id="sheetTitle">Pilih transition</h2>
+    <p class="sub" id="sheetSub"></p>
+    <div class="fieldlabel">Tempoh</div>
+    <div class="chips" id="durChips"></div>
+    <div class="fieldlabel">Gaya</div>
+    <div class="chips">
+      <button class="chip" id="applyAllChip">Pakai untuk semua sambungan</button>
+    </div>
+    <div class="tlist" id="tlist"></div>
+    <div style="height:12px"></div>
+    <button class="btn big" id="sheetClose">Tutup</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div id="vidbin" aria-hidden="true"></div>
+
+<script>
+"use strict";
+var MAX_CLIPS=30;
+/* Transition yang aktif — 13 je (pilihan user): 5 asal + keluarga fade
+   + Soft Wipe, Push Slide, Zoom Blur.
+   Nak tambah lain nanti: tambah satu baris kat sini + satu case
+   dalam drawTransition() bawah. UI tetingkap ikut senarai ni automatik. */
+var TRANSITIONS=[
+ {id:"flash",    name:"Light Flash"},
+ {id:"morph",    name:"Morph"},
+ {id:"dissolve", name:"Dissolve"},
+ {id:"speed",    name:"Speed Ramp"},
+ {id:"match",    name:"Match Zoom"},
+ {id:"fadeblack",name:"Fade Black"},
+ {id:"fadewhite",name:"Fade White"},
+ {id:"fadeblur", name:"Fade Blur"},
+ {id:"fadezoom", name:"Fade Zoom"},
+ {id:"filmburn", name:"Film Burn"},
+ {id:"softwipe", name:"Soft Wipe"},
+ {id:"pushslide",name:"Push Slide"},
+ {id:"zoomblur", name:"Zoom Blur"}
+];
+var DURS=[{v:0.3,label:"0.3s laju"},{v:0.5,label:"0.5s"},{v:0.8,label:"0.8s lembut"},{v:1.2,label:"1.2s perlahan"}];
+var RATIOS=[{v:"9:16",label:"9:16 menegak",w:720,h:1280},{v:"16:9",label:"16:9 melintang",w:1280,h:720},
+            {v:"1:1",label:"1:1 square",w:960,h:960},{v:"4:5",label:"4:5 portrait",w:960,h:1200}];
+
+var uid=1, clips=[], transitions=[];
+var selClip=0, selTrans=0, sheetDur=0.5, sheetAll=false;
+var playhead=0, playing=false, lastTs=null, exporting=false;
+var ratio=RATIOS[0];
+var audioCtx=null, streamDest=null;
+var thumbQueue=[], thumbBusy=false;
+
+var $=function(id){return document.getElementById(id)};
+var canvas=$("stage"), ctx=canvas.getContext("2d");
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function fmt(s){return (Math.round(s*10)/10).toFixed(1)+"s"}
+function toast(m){var t=$("toast");t.textContent=m;t.classList.add("show");
+  clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove("show")},2800)}
+function transName(id){for(var i=0;i<TRANSITIONS.length;i++)if(TRANSITIONS[i].id===id)return TRANSITIONS[i].name;return id}
+function shortTrans(id){return{flash:"Light Flash",morph:"Morph",dissolve:"Dissolve",
+  speed:"Speed Ramp",match:"Match Zoom",fadeblack:"Fade Black",fadewhite:"Fade White",
+  fadeblur:"Fade Blur",fadezoom:"Fade Zoom",filmburn:"Film Burn",
+  softwipe:"Soft Wipe",pushslide:"Push Slide",zoomblur:"Zoom Blur"}[id]||id}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,function(m){
+  return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]})}
+
+/* ---------- susunan / tempoh ---------- */
+function segDur(c){return Math.max(0.1,c.end-c.start)}
+function layout(){
+  var starts=[],t=0;
+  for(var i=0;i<clips.length;i++){
+    starts.push(t); t+=segDur(clips[i]);
+    if(i<transitions.length){
+      var d=Math.min(transitions[i].dur,segDur(clips[i])*0.9,segDur(clips[i+1])*0.9);
+      transitions[i]._eff=d; t-=d;
+    }
+  }
+  return{starts:starts,total:Math.max(0,t)};
+}
+function syncTransitions(){
+  while(transitions.length<Math.max(0,clips.length-1))
+    transitions.push({type:"match",dur:0.5,_eff:0.5});
+  transitions.length=Math.max(0,clips.length-1);
+  selClip=clamp(selClip,0,Math.max(0,clips.length-1));
+  selTrans=clamp(selTrans,0,Math.max(0,transitions.length-1));
+}
+
+/* ---------- lukis frame ---------- */
+function drawClip(c,localT,o){
+  o=o||{}; var W=canvas.width,H=canvas.height;
+  ctx.save();
+  ctx.globalAlpha=o.alpha==null?1:clamp(o.alpha,0,1);
+  if(o.blur||o.bright)ctx.filter="blur("+(o.blur||0)+"px) brightness("+(o.bright||1)+")";
+  ctx.translate(W/2+(o.dx||0),H/2+(o.dy||0));
+  if(o.rot)ctx.rotate(o.rot);
+  ctx.scale(o.sx||o.scale||1,o.sy||o.scale||1);
+  ctx.translate(-W/2,-H/2);
+  var v=c.video;
+  if(v&&v.readyState>=2&&v.videoWidth){
+    var sc=Math.max(W/v.videoWidth,H/v.videoHeight);
+    var dw=v.videoWidth*sc,dh=v.videoHeight*sc;
+    ctx.drawImage(v,(W-dw)/2,(H-dh)/2,dw,dh);
+  }else{
+    ctx.fillStyle="#1c1d22";ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#c9ccd4";ctx.font="700 "+Math.round(W*0.045)+"px sans-serif";
+    ctx.textAlign="center";ctx.fillText("Loading video…",W/2,H/2);
+  }
+  ctx.restore();
+}
+function ease(p){return p<0.5?2*p*p:1-Math.pow(-2*p+2,2)/2}
+function drawTransition(type,a,aT,b,bT,p,raw,W,H){
+  var diag=Math.sqrt(W*W+H*H)/2, bl;
+  switch(type){
+    case "flash":{
+      drawClip(a,aT,{bright:1+Math.sin(raw*Math.PI)*0.7});
+      drawClip(b,bT,{alpha:p,bright:1+Math.sin(raw*Math.PI)*0.5});
+      var fg=ctx.createRadialGradient(W/2,H*0.45,10,W/2,H*0.45,diag);
+      var fa=Math.sin(raw*Math.PI)*0.85;
+      fg.addColorStop(0,"rgba(255,246,225,"+fa+")");
+      fg.addColorStop(0.55,"rgba(255,190,110,"+(fa*0.55)+")");
+      fg.addColorStop(1,"rgba(255,160,80,0)");
+      ctx.fillStyle=fg;ctx.fillRect(0,0,W,H); break;}
+    case "morph":
+      bl=Math.sin(raw*Math.PI)*9;
+      drawClip(a,aT,{sx:1+0.2*p,sy:1-0.1*p,blur:bl,alpha:1-p});
+      drawClip(b,bT,{sx:0.85+0.15*p,sy:1.12-0.12*p,blur:bl,alpha:p}); break;
+    case "dissolve":
+      drawClip(a,aT,{}); drawClip(b,bT,{alpha:p}); break;
+    case "speed":
+      bl=Math.sin(raw*Math.PI)*10;
+      drawClip(a,aT,{scale:1+0.22*p,blur:bl,alpha:1-p*0.6});
+      drawClip(b,bT,{scale:1.22-0.22*p,blur:bl,alpha:p}); break;
+    case "match":
+      drawClip(a,aT,{scale:1+0.38*p}); drawClip(b,bT,{scale:1.38-0.38*p,alpha:p}); break;
+    case "fadeblack":{
+      /* gelap dulu separuh jalan, scene baru naik dari gelap */
+      var qb=raw<0.5?ease(raw*2):ease((raw-0.5)*2);
+      if(raw<0.5)drawClip(a,aT,{alpha:1-qb});
+      else drawClip(b,bT,{alpha:qb});
+      break;}
+    case "fadewhite":{
+      /* sama macam fade black, tapi lalu putih — lembut, hero reveal */
+      var qw=raw<0.5?ease(raw*2):ease((raw-0.5)*2);
+      if(raw<0.5)drawClip(a,aT,{}); else drawClip(b,bT,{});
+      ctx.fillStyle="rgba(255,255,255,"+(raw<0.5?qw:1-qw)+")";
+      ctx.fillRect(0,0,W,H); break;}
+    case "fadeblur":
+      bl=Math.sin(raw*Math.PI)*14;
+      drawClip(a,aT,{blur:bl,alpha:1-p,scale:1+0.06*raw});
+      drawClip(b,bT,{blur:bl,alpha:p,scale:1.06-0.06*raw}); break;
+    case "fadezoom":
+      drawClip(a,aT,{scale:1+0.25*p,alpha:1-p});
+      drawClip(b,bT,{scale:1.25-0.25*p,alpha:p}); break;
+    case "filmburn":{
+      /* cahaya oren/merah bakar dari tepi frame masa tukar scene */
+      var burn=Math.sin(raw*Math.PI)*(0.85+0.15*Math.sin(raw*40));
+      drawClip(a,aT,{bright:1+burn*0.25});
+      drawClip(b,bT,{alpha:p,bright:1+burn*0.25});
+      ctx.fillStyle="rgba(255,120,30,"+(burn*0.22)+")";
+      ctx.fillRect(0,0,W,H);
+      var bg=ctx.createRadialGradient(W/2,H/2,diag*0.32,W/2,H/2,diag);
+      bg.addColorStop(0,"rgba(255,160,60,0)");
+      bg.addColorStop(0.7,"rgba(255,120,35,"+(burn*0.5)+")");
+      bg.addColorStop(1,"rgba(190,35,8,"+(burn*0.9)+")");
+      ctx.fillStyle=bg;ctx.fillRect(0,0,W,H); break;}
+    case "softwipe":{
+      /* wipe dari kiri, tepi dia berkabus lembut — bukan garis keras.
+         Bahagian penuh dilukis sekali, jalur tepi dilukis berlapis
+         dengan alpha makin cair supaya sambungan dia nampak kabus. */
+      drawClip(a,aT,{});
+      var feather=W*0.3, edge=-feather/2+p*(W+feather);
+      var solid=edge-feather/2;
+      if(solid>0){
+        ctx.save();ctx.beginPath();ctx.rect(0,0,solid,H);ctx.clip();
+        drawClip(b,bT,{});ctx.restore();
+      }
+      var strips=10, sw=feather/strips;
+      for(var si=0;si<strips;si++){
+        var sx0=solid+si*sw;
+        if(sx0+sw<=0||sx0>=W)continue;
+        ctx.save();ctx.beginPath();ctx.rect(sx0,0,sw+1,H);ctx.clip();
+        drawClip(b,bT,{alpha:1-(si+0.5)/strips});
+        ctx.restore();
+      }
+      break;}
+    case "pushslide":
+      /* scene baru masuk dari kanan, tolak scene lama keluar ke kiri */
+      drawClip(a,aT,{dx:-p*W});
+      drawClip(b,bT,{dx:(1-p)*W});
+      break;
+    case "zoomblur":
+      /* zoom laju ke tengah + blur kuat masa tengah sambungan,
+         scene baru keluar dari blur jadi sharp balik */
+      bl=Math.sin(raw*Math.PI)*18;
+      drawClip(a,aT,{scale:1+0.55*p,blur:bl,alpha:1-p});
+      drawClip(b,bT,{scale:1.55-0.55*p,blur:bl,alpha:p});
+      break;
+    default:
+      drawClip(b,bT,{});
+  }
+}
+function render(t){
+  var W=canvas.width,H=canvas.height;
+  ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter="none";
+  ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
+  if(!clips.length){
+    ctx.fillStyle="#8b909b";ctx.font="700 "+Math.round(W*0.05)+"px sans-serif";
+    ctx.textAlign="center";ctx.fillText("Masuk video dulu",W/2,H/2);
+    return null;
+  }
+  var L=layout(),starts=L.starts;
+  t=clamp(t,0,Math.max(0,L.total-0.001));
+  for(var i=0;i<transitions.length;i++){
+    var tr=transitions[i],d=tr._eff||0;
+    var ts=starts[i]+segDur(clips[i])-d;
+    if(d>0&&t>=ts&&t<ts+d){
+      var raw=(t-ts)/d;
+      var aT=clips[i].start+(t-starts[i]);
+      var bT=clips[i+1].start+(t-starts[i+1]);
+      drawTransition(tr.type,clips[i],aT,clips[i+1],bT,ease(raw),raw,W,H);
+      return{active:[{i:i,local:aT,gain:1-raw},{i:i+1,local:bT,gain:raw}],
+        label:"Transition: <b>"+transName(tr.type)+"</b> · clip "+(i+1)+" → "+(i+2),
+        trans:i,raw:raw};
+    }
+  }
+  var idx=0;
+  for(var j=0;j<clips.length;j++)if(t>=starts[j])idx=j;
+  var c=clips[idx],local=c.start+(t-starts[idx]);
+  drawClip(c,local,{});
+  return{active:[{i:idx,local:local,gain:1}],
+    label:"Clip "+(idx+1)+" · <b>"+escapeHtml(c.name)+"</b>"};
+}
+
+/* ---------- audio ---------- */
+function ensureAudio(){
+  if(audioCtx){if(audioCtx.state==="suspended")audioCtx.resume();return;}
+  try{
+    audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    streamDest=audioCtx.createMediaStreamDestination();
+    clips.forEach(hookAudio);
+  }catch(e){audioCtx=null;}
+}
+function hookAudio(c){
+  if(!audioCtx||c._hooked||!c.video)return;
+  try{
+    var src=audioCtx.createMediaElementSource(c.video);
+    c._gain=audioCtx.createGain();c._gain.gain.value=0;
+    src.connect(c._gain);c._gain.connect(audioCtx.destination);c._gain.connect(streamDest);
+    c._hooked=true;
+  }catch(e){}
+}
+
+/* ---------- playback ---------- */
+function syncVideos(info){
+  var active={};
+  if(info)info.active.forEach(function(a){active[a.i]=a});
+  clips.forEach(function(c,i){
+    var v=c.video; if(!v)return;
+    var a=active[i];
+    if(a){
+      var rate=1;
+      if(info&&info.trans!=null&&transitions[info.trans].type==="speed")
+        rate=i===info.trans?(1+info.raw*1.6):(2.2-info.raw*1.2);
+      v.playbackRate=clamp(rate,0.25,4);
+      if(Math.abs(v.currentTime-a.local)>0.4&&c.duration)
+        v.currentTime=clamp(a.local,0,Math.max(0,c.duration-0.02));
+      if(playing&&v.paused)v.play().catch(function(){});
+      if(!playing&&!v.paused)v.pause();
+      if(c._gain)c._gain.gain.value=a.gain; else v.volume=clamp(a.gain,0,1);
+    }else{
+      if(!v.paused)v.pause();
+      if(c._gain)c._gain.gain.value=0;
+    }
+  });
+}
+function frame(ts){
+  if(playing){
+    if(lastTs!=null)playhead+=(ts-lastTs)/1000;
+    var total=layout().total;
+    if(playhead>=total)playhead=exporting?total:0;
+  }
+  lastTs=ts;
+  var info=render(playhead);
+  syncVideos(info);
+  updateTransport(info);
+  if(exporting)exportTick();
+  requestAnimationFrame(frame);
+}
+function updateTransport(info){
+  var total=layout().total;
+  $("tCur").textContent=fmt(Math.min(playhead,total));
+  $("tTot").textContent=fmt(total);
+  if(document.activeElement!==$("seek"))
+    $("seek").value=total>0?Math.round(playhead/total*1000):0;
+  $("nowLabel").innerHTML=info?info.label:(clips.length?"Tekan play untuk preview":"Masuk video dulu");
+}
+function setPlaying(on){
+  if(on&&!clips.length){toast("Masuk video dulu");return;}
+  if(on){ensureAudio();clips.forEach(function(c){if(c.video)c.video.muted=false});}
+  playing=on;lastTs=null;
+  $("playIcon").innerHTML=on?'<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>':'<path d="M7 4.5v15l13-7.5z"/>';
+  if(!on)clips.forEach(function(c){if(c.video)c.video.pause()});
+}
+$("playBtn").addEventListener("click",function(){setPlaying(!playing)});
+$("seek").addEventListener("input",function(){
+  playhead=layout().total*(this.value/1000);
+  var info=render(playhead);syncVideos(info);updateTransport(info);
+});
+
+/* ---------- UI ---------- */
+function renderChips(elId,opts,get,set){
+  var el=$(elId);el.innerHTML="";
+  opts.forEach(function(o){
+    var b=document.createElement("button");
+    b.className="chip"+(get()===o.v?" on":"");
+    b.textContent=o.label;
+    b.addEventListener("click",function(){set(o.v)});
+    el.appendChild(b);
+  });
+}
+function renderTimeline(){
+  var el=$("timeline");el.innerHTML="";
+  clips.forEach(function(c,i){
+    if(i>0){
+      var tr=transitions[i-1];
+      var pill=document.createElement("button");
+      pill.className="transpill";
+      pill.innerHTML=escapeHtml(shortTrans(tr.type))+" ▾"+
+        "<small>"+tr.dur+"s · tukar</small>";
+      pill.setAttribute("aria-label","Transition clip "+i+" ke "+(i+1)+": "+transName(tr.type)+". Tap untuk tukar");
+      pill.addEventListener("click",function(){openSheet(i-1)});
+      el.appendChild(pill);
+    }
+    var card=document.createElement("button");
+    card.className="clipcard"+(selClip===i?" on":"");
+    card.innerHTML='<span class="no">'+(i+1)+'</span>'+
+      '<span class="thumb"'+(c.thumb?' style="background-image:url('+c.thumb+')"':"")+'>'+
+      (c.thumb?"":"<span>"+(i+1)+"</span>")+'</span>'+
+      '<span class="nm">'+escapeHtml(c.name)+'</span>'+
+      '<span class="dur">'+(c.error?"tak boleh baca":c.duration?fmt(segDur(c)):"loading…")+'</span>';
+    card.addEventListener("click",function(){
+      selClip=i; playhead=layout().starts[i]+0.01; renderAll();
+    });
+    el.appendChild(card);
+  });
+  var has=clips.length>0;
+  $("metaRow").style.display=has?"flex":"none";
+  $("hintNote").style.display=transitions.length?"block":"none";
+  $("clipPanel").style.display=has?"block":"none";
+  $("exportPanel").style.display=has?"block":"none";
+  if(has){
+    $("countLabel").innerHTML=clips.length+" / "+MAX_CLIPS+" video <span>· jumlah "+fmt(layout().total)+"</span>";
+    $("addHint").textContent=clips.length>=MAX_CLIPS?
+      "Dah penuh 30 — buang clip dulu kalau nak tambah lagi":
+      "Boleh tambah lagi "+(MAX_CLIPS-clips.length)+" video — tap kotak ni lagi";
+  }else{
+    $("addHint").textContent="Boleh pilih banyak sekaligus — sampai 30 video terus";
+  }
+  $("exportBtn").disabled=!has||exporting;
+}
+function curClip(){return clips[selClip]}
+function renderClipPanel(){
+  var c=curClip();if(!c)return;
+  $("clipTitle").textContent="— "+(selClip+1)+" · "+c.name;
+  var ts=$("trimStart"),te=$("trimEnd");
+  ts.max=c.duration||0;te.max=c.duration||0;
+  ts.value=c.start;te.value=c.end;
+  $("trimStartOut").textContent=fmt(c.start);
+  $("trimEndOut").textContent=fmt(c.end);
+  $("clipDurNote").innerHTML=c.error?
+    "Video ni <b>tak boleh dibaca</b> phone ni (format/codec tak support). Buang clip ni, cuba fail MP4 lain.":
+    c.duration?
+    "Clip ni jadi <b>"+fmt(segDur(c))+"</b> dalam video akhir (asal "+fmt(c.duration)+"). "+
+    "Nak potong dua: gerakkan preview ke tengah clip, lepas tu tap Potong dua.":
+    "Tengah loading video ni…";
+}
+function renderExportPanel(){
+  renderChips("ratioChips",RATIOS,function(){return ratio.v},function(v){
+    ratio=RATIOS.filter(function(r){return r.v===v})[0];
+    canvas.width=ratio.w;canvas.height=ratio.h;
+    canvas.style.aspectRatio=ratio.w+"/"+ratio.h;
+    renderAll();
+  });
+}
+function renderAll(){
+  syncTransitions();
+  renderTimeline();renderClipPanel();renderExportPanel();
+  updateTransport(render(playhead));
+}
+
+/* ---------- tetingkap transition ---------- */
+function openSheet(idx){
+  selTrans=idx;
+  var tr=transitions[selTrans];if(!tr)return;
+  sheetDur=tr.dur; sheetAll=false;
+  $("sheetTitle").textContent="Transition clip "+(selTrans+1)+" → clip "+(selTrans+2);
+  $("sheetSub").textContent="Pilih gaya, terus preview kat atas. Takde contoh — tengok hasil dia kat video kau sendiri.";
+  renderSheet();
+  $("sheetWrap").classList.add("open");
+}
+function renderSheet(){
+  var tr=transitions[selTrans];
+  renderChips("durChips",DURS,function(){return sheetDur},function(v){sheetDur=v;renderSheet()});
+  $("applyAllChip").className="chip"+(sheetAll?" on":"");
+  var list=$("tlist");list.innerHTML="";
+  TRANSITIONS.forEach(function(t){
+    var b=document.createElement("button");
+    b.className="tbtn"+(tr&&tr.type===t.id?" on":"");
+    b.textContent=(tr&&tr.type===t.id?"✓ ":"")+t.name;
+    b.addEventListener("click",function(){
+      if(sheetAll)transitions.forEach(function(x){x.type=t.id;x.dur=sheetDur});
+      else if(tr){tr.type=t.id;tr.dur=sheetDur;}
+      closeSheet();renderAll();previewTransition();
+      toast(transName(t.id)+(sheetAll?" — pakai untuk semua sambungan":""));
+    });
+    list.appendChild(b);
+  });
+}
+function closeSheet(){$("sheetWrap").classList.remove("open")}
+$("applyAllChip").addEventListener("click",function(){sheetAll=!sheetAll;renderSheet()});
+$("sheetClose").addEventListener("click",closeSheet);
+$("sheetBg").addEventListener("click",closeSheet);
+function previewTransition(){
+  var tr=transitions[selTrans];if(!tr)return;
+  var L=layout();
+  var ts=L.starts[selTrans]+segDur(clips[selTrans])-(tr._eff||tr.dur);
+  playhead=Math.max(0,ts-0.7);
+  setPlaying(true);
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+
+/* ---------- edit clip ---------- */
+function setTrim(which,val){
+  var c=curClip();if(!c||!c.duration)return;
+  if(which==="start")c.start=clamp(val,0,c.end-0.3);
+  else c.end=clamp(val,c.start+0.3,c.duration);
+  playhead=clamp(playhead,0,layout().total);
+  renderAll();
+}
+$("trimStart").addEventListener("input",function(){setTrim("start",parseFloat(this.value))});
+$("trimEnd").addEventListener("input",function(){setTrim("end",parseFloat(this.value))});
+function cloneClip(c){
+  var copy={id:uid++,name:c.name,url:c.url,duration:c.duration,
+    start:c.start,end:c.end,thumb:c.thumb,error:c.error,video:makeVideoEl(c.url)};
+  try{copy.video.currentTime=c.start}catch(e){}
+  hookAudio(copy);
+  return copy;
+}
+$("splitBtn").addEventListener("click",function(){
+  var c=curClip();if(!c)return;
+  var local=c.start+(playhead-layout().starts[selClip]);
+  if(local<=c.start+0.3||local>=c.end-0.3){
+    toast("Gerakkan preview ke tengah clip "+(selClip+1)+" dulu, lepas tu potong");return;
+  }
+  var copy=cloneClip(c);copy.start=local;
+  c.end=local;
+  clips.splice(selClip+1,0,copy);
+  transitions.splice(selClip,0,{type:"match",dur:0.5,_eff:0.5});
+  selTrans=selClip;selClip++;
+  renderAll();toast("Clip dah potong dua");
+});
+$("dupBtn").addEventListener("click",function(){
+  var c=curClip();if(!c)return;
+  if(clips.length>=MAX_CLIPS){toast("Dah penuh 30 video");return;}
+  clips.splice(selClip+1,0,cloneClip(c));
+  transitions.splice(selClip,0,{type:"match",dur:0.5,_eff:0.5});
+  selClip++;renderAll();toast("Duplicate siap");
+});
+function moveClip(dir){
+  var j=selClip+dir;if(j<0||j>=clips.length)return;
+  var tmp=clips[selClip];clips[selClip]=clips[j];clips[j]=tmp;
+  selClip=j;renderAll();
+}
+$("leftBtn").addEventListener("click",function(){moveClip(-1)});
+$("rightBtn").addEventListener("click",function(){moveClip(1)});
+$("delBtn").addEventListener("click",function(){
+  var c=curClip();if(!c)return;
+  if(c.video){c.video.pause();if(c.video.parentNode)c.video.parentNode.removeChild(c.video);}
+  clips.splice(selClip,1);
+  if(transitions.length)transitions.splice(Math.min(selClip,transitions.length-1),1);
+  playhead=0;renderAll();toast("Clip dibuang");
+});
+$("clearBtn").addEventListener("click",function(){
+  clips.forEach(function(c){if(c.video){c.video.pause();
+    if(c.video.parentNode)c.video.parentNode.removeChild(c.video);}});
+  clips=[];transitions=[];playhead=0;setPlaying(false);renderAll();
+  toast("Semua video dibuang");
+});
+
+/* ---------- masuk video (sampai 30) ---------- */
+function makeVideoEl(url){
+  var v=document.createElement("video");
+  v.playsInline=true;v.setAttribute("playsinline","");
+  /* muted dulu: Android benarkan load/decode video muted tanpa sekatan
+     autoplay; bunyi dibuka masa user tekan play (setPlaying) */
+  v.preload="auto";v.muted=true;v.setAttribute("muted","");
+  v.src=url;
+  /* kena duduk dalam DOM — video terapung (detached) selalu tak load
+     metadata / tak decode dalam webview Android */
+  $("vidbin").appendChild(v);
+  try{v.load()}catch(e){}
+  return v;
+}
+function queueThumb(c){
+  thumbQueue.push(c);processThumbQueue();
+}
+function processThumbQueue(){
+  if(thumbBusy)return;
+  var c=thumbQueue.shift();
+  if(!c)return;
+  if(c.thumb||!c.duration){processThumbQueue();return;}
+  thumbBusy=true;
+  var v=c.video,done=false;
+  function finish(){
+    if(done)return;done=true;
+    v.removeEventListener("seeked",finish);
+    try{
+      if(v.videoWidth){
+        var tc=document.createElement("canvas");tc.width=144;tc.height=176;
+        var sc=Math.max(144/v.videoWidth,176/v.videoHeight);
+        tc.getContext("2d").drawImage(v,(144-v.videoWidth*sc)/2,(176-v.videoHeight*sc)/2,
+          v.videoWidth*sc,v.videoHeight*sc);
+        c.thumb=tc.toDataURL("image/jpeg",0.65);
+        renderTimeline();
+      }
+    }catch(e){}
+    try{v.currentTime=c.start}catch(e){}
+    thumbBusy=false;processThumbQueue();
+  }
+  v.addEventListener("seeked",finish);
+  try{v.currentTime=Math.min(0.3,c.duration/2)}catch(e){finish()}
+  setTimeout(finish,2500);
+}
+function addFiles(files){
+  /* Jangan tapis langsung: kotak pilih fail dah accept="video/*", jadi apa
+     yang sampai sini memang user pilih dari galeri. Picker Android kadang
+     bagi type kosong / nama tanpa extension — kalau kita tolak, video
+     "tak masuk" tanpa sebab. Cuba load semua; yang betul-betul tak boleh
+     baca akan ditanda jelas kat clip dia. */
+  var list=Array.prototype.slice.call(files||[]);
+  if(!list.length)return;
+  var room=MAX_CLIPS-clips.length;
+  if(room<=0){toast("Dah penuh 30 video — buang clip dulu");return;}
+  var extra=list.length-room;
+  if(extra>0)list=list.slice(0,room);
+  var firstNew=clips.length;
+  list.forEach(function(f){
+    var url=URL.createObjectURL(f);
+    var v=makeVideoEl(url);
+    var c={id:uid++,name:(f.name||"video").replace(/\.[^.]+$/,"")||"video",url:url,video:v,
+           duration:0,start:0,end:0,thumb:null};
+    clips.push(c);
+    var metaDone=false;
+    function onMeta(){
+      if(metaDone)return;
+      var d=v.duration;
+      if(!d||d===Infinity){
+        /* sesetengah WebM bagi duration Infinity — paksa browser kira */
+        var onSeek=function(){
+          v.removeEventListener("seeked",onSeek);
+          if(v.duration&&v.duration!==Infinity){c.duration=v.duration;c.end=v.duration;c.error=false;}
+          metaDone=true;try{v.currentTime=0}catch(e){}
+          renderAll();queueThumb(c);
+        };
+        v.addEventListener("seeked",onSeek);
+        try{v.currentTime=1e7}catch(e){metaDone=true;renderAll()}
+        return;
+      }
+      metaDone=true;
+      c.duration=d;c.end=d;c.error=false;
+      renderAll();queueThumb(c);
+    }
+    v.addEventListener("loadedmetadata",onMeta);
+    v.addEventListener("loadeddata",onMeta);
+    v.addEventListener("canplay",onMeta);
+    v.addEventListener("durationchange",function(){if(v.duration&&v.duration!==Infinity)onMeta()});
+    function markError(){
+      if(c.duration||c.error)return;
+      c.error=true;renderAll();
+      toast("Video “"+(f.name||"ni")+"” tak boleh dibaca phone ni — buang clip tu, cuba fail MP4 lain");
+    }
+    v.addEventListener("error",markError);
+    /* Clip dah muncul dalam senarai serta-merta (kat bawah renderAll),
+       walaupun metadata lambat. Kalau metadata sangkut, cuba load semula
+       sekali; hanya tanda error lepas 25 saat betul-betul tak jalan —
+       fail besar kat phone memang boleh lambat. */
+    setTimeout(function(){
+      if(!c.duration&&!c.error&&v.readyState<1){try{v.load()}catch(e){}}
+    },8000);
+    setTimeout(function(){if(!c.duration&&v.readyState<1)markError()},25000);
+    hookAudio(c);
+  });
+  selClip=firstNew;
+  selTrans=Math.max(0,firstNew-1);
+  syncTransitions();renderAll();
+  toast(list.length+" video dah masuk"+(extra>0?" (maks 30, "+extra+" tak masuk)":"")+
+    (clips.length>1?" — tap butang oren untuk transition":""));
+}
+/* Satu-satunya jalan masuk video: kotak native kat atas. User tap kotak
+   tu sendiri (tiada klik JS), browser buka galeri, event change sampai
+   sini. value dikosongkan supaya pilih fail sama sekali lagi pun jalan. */
+$("fileInput").addEventListener("change",function(){
+  if(this.files&&this.files.length)addFiles(this.files);
+  this.value="";
+});
+document.addEventListener("dragover",function(e){e.preventDefault()});
+document.addEventListener("drop",function(e){
+  e.preventDefault();
+  if(e.dataTransfer&&e.dataTransfer.files.length)addFiles(e.dataTransfer.files);
+});
+document.addEventListener("paste",function(e){
+  if(e.clipboardData&&e.clipboardData.files.length)addFiles(e.clipboardData.files);
+});
+
+/* ---------- export ---------- */
+var recorder=null,recChunks=[],recMime="";
+function pickMime(){
+  var opts=["video/mp4;codecs=avc1.640028,mp4a.40.2","video/mp4",
+            "video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
+  if(!window.MediaRecorder)return "";
+  for(var i=0;i<opts.length;i++)if(MediaRecorder.isTypeSupported(opts[i]))return opts[i];
+  return "";
+}
+$("exportBtn").addEventListener("click",function(){
+  if(exporting||!clips.length)return;
+  if(clips.some(function(c){return c.error})){
+    toast("Ada clip tak boleh dibaca — buang clip tu dulu baru export");return;
+  }
+  if(clips.some(function(c){return !c.duration})){
+    toast("Ada video tengah loading lagi — tunggu kejap");return;
+  }
+  recMime=pickMime();
+  if(!recMime||!canvas.captureStream){
+    toast("Browser ni tak support export — cuba Chrome kat phone");return;
+  }
+  ensureAudio();clips.forEach(hookAudio);
+  setPlaying(false);
+  var scale=ratio.h>=ratio.w?1.5:1; /* 9:16 & 4:5 export 1080 lebar */
+  canvas.width=Math.round(ratio.w*scale/2)*2;
+  canvas.height=Math.round(ratio.h*scale/2)*2;
+  var stream=canvas.captureStream(30);
+  if(streamDest)streamDest.stream.getAudioTracks().forEach(function(tr){stream.addTrack(tr)});
+  recChunks=[];
+  recorder=new MediaRecorder(stream,{mimeType:recMime,
+    videoBitsPerSecond:9000000,audioBitsPerSecond:160000});
+  recorder.ondataavailable=function(e){if(e.data.size)recChunks.push(e.data)};
+  recorder.onstop=finishExport;
+  exporting=true;
+  $("exportBtn").disabled=true;
+  $("expProgress").style.display="block";
+  $("result").style.display="none";
+  playhead=0;
+  clips.forEach(function(c){if(c.video)c.video.currentTime=c.start});
+  render(0);
+  setTimeout(function(){
+    recorder.start(250);setPlaying(true);
+    $("expNote").innerHTML="Tengah export… <b>jangan tutup page ni</b>.";
+  },450);
+});
+function exportTick(){
+  var total=layout().total;
+  $("expProgress").firstElementChild.style.width=
+    (total>0?clamp(playhead/total*100,0,100):0)+"%";
+  if(playhead>=total&&recorder&&recorder.state==="recording"){
+    setPlaying(false);
+    setTimeout(function(){if(recorder.state==="recording")recorder.stop()},250);
+  }
+}
+function finishExport(){
+  exporting=false;
+  canvas.width=ratio.w;canvas.height=ratio.h;
+  $("expProgress").style.display="none";
+  var type=recMime.split(";")[0];
+  var blob=new Blob(recChunks,{type:type});
+  var url=URL.createObjectURL(blob);
+  var ext=type.indexOf("mp4")>=0?"mp4":"webm";
+  var mb=(blob.size/1048576).toFixed(1);
+  $("resultVideo").src=url;
+  var dl=$("downloadBtn");dl.href=url;dl.download="video-transition."+ext;
+  $("downloadLabel").textContent="Download video ("+mb+" MB · "+ext.toUpperCase()+")";
+  $("expNote").innerHTML="Siap! Fail <b>"+mb+" MB</b> format <b>"+ext.toUpperCase()+"</b>"+
+    (ext==="webm"?" — kalau TikTok/YouTube tak terima WebM, tukar ke MP4 dulu":" — terus boleh post");
+  $("result").style.display="block";
+  playhead=0;renderAll();
+  toast("Export siap — download video kau");
+}
+
+/* ---------- mula: kosong, tiada demo ---------- */
+canvas.width=ratio.w;canvas.height=ratio.h;
+renderAll();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
